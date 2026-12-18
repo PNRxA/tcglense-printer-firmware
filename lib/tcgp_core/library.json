@@ -1,0 +1,9 @@
+{
+  "name": "tcgp_core",
+  "version": "0.1.0",
+  "description": "Pure C++ protocol, state and raster logic for the TCGLense printer firmware (no Arduino dependencies; unit-tested on the host).",
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "dependencies": { "bblanchon/ArduinoJson": "7.2.1" }
+}
