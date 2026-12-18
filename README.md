@@ -43,7 +43,7 @@ prints itself, then waits for print jobs forever and prints them as 384-dot,
    reports back.
 
 The protocol is specified in TCGLense's
-[docs/api-contracts.md](https://github.com/PNRxA/tcglense/blob/main/docs/api-contracts.md)
+[docs/api-contracts.md](https://github.com/PNRxA/tcglense/blob/main/docs/api-contracts.md#thermal-printer-device-protocol)
 — see the thermal-printer device protocol section (`/api/printers/device/…`).
 In short:
 
