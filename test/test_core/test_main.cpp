@@ -478,6 +478,7 @@ void test_transitions() {
   TEST_ASSERT_TRUE(transition(State::Boot, Event::WifiUp, true) == State::Paired);
   TEST_ASSERT_TRUE(transition(State::Unpaired, Event::PairStarted, false) == State::Pairing);
   TEST_ASSERT_TRUE(transition(State::Pairing, Event::PairExpired, false) == State::Unpaired);
+  TEST_ASSERT_TRUE(transition(State::Pairing, Event::NewCodeRequested, false) == State::Unpaired);
   TEST_ASSERT_TRUE(transition(State::Pairing, Event::Approved, true) == State::Paired);
   TEST_ASSERT_TRUE(transition(State::Paired, Event::JobClaimed, true) == State::Printing);
   TEST_ASSERT_TRUE(transition(State::Printing, Event::JobDone, true) == State::Paired);
@@ -531,6 +532,37 @@ void test_pair_slip_policy_n() {
   TEST_ASSERT_FALSE(p.onNewCode(4 * 600000u, 600));
   PairSlipPolicy zero(0);
   TEST_ASSERT_FALSE(zero.onNewCode(0, 600));
+}
+
+void test_pair_poll() {
+  // Only the server's 401 ends a pairing.
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Unauthorized, false, TokenStatus::Pending) == PairPoll::Restart);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Ok, true, TokenStatus::Pending) == PairPoll::Wait);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Ok, true, TokenStatus::Approved) == PairPoll::Approved);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Ok, false, TokenStatus::Approved) == PairPoll::Retry);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::RateLimited, false, TokenStatus::Pending) == PairPoll::Retry);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Transient, false, TokenStatus::Pending) == PairPoll::Retry);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::ClientError, false, TokenStatus::Pending) == PairPoll::Retry);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::NotFound, false, TokenStatus::Pending) == PairPoll::Retry);
+
+  // The code's local TTL ran out (approval landed late, or the poll was held
+  // back by Wi-Fi/backoff): the printed code is no longer shown as live...
+  PairSlipPolicy p(1);
+  TEST_ASSERT_TRUE(p.onNewCode(0, 600));
+  p.markPrinted(false);
+  const uint32_t late = 600000 + 30000;
+  TEST_ASSERT_FALSE(p.printedCodeLive(late));
+  // ...but the pairing is not abandoned: the server still says pending -> keep
+  // polling in Pairing; it says approved -> paired.
+  State s = State::Pairing;
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Ok, true, TokenStatus::Pending) == PairPoll::Wait);
+  TEST_ASSERT_TRUE(s == State::Pairing);
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Ok, true, TokenStatus::Approved) == PairPoll::Approved);
+  TEST_ASSERT_TRUE(transition(s, Event::Approved, true) == State::Paired);
+  // The server's 401 restarts pairing, and that silent new code doesn't print.
+  TEST_ASSERT_TRUE(pairPollOutcome(HttpOutcome::Unauthorized, false, TokenStatus::Pending) == PairPoll::Restart);
+  TEST_ASSERT_TRUE(transition(s, Event::PairExpired, false) == State::Unpaired);
+  TEST_ASSERT_FALSE(p.onNewCode(late, 600));
 }
 
 void test_button() {
@@ -614,6 +646,7 @@ int main(int, char**) {
   RUN_TEST(test_transitions);
   RUN_TEST(test_pair_slip_policy);
   RUN_TEST(test_pair_slip_policy_n);
+  RUN_TEST(test_pair_poll);
   RUN_TEST(test_button);
   RUN_TEST(test_led);
   return UNITY_END();

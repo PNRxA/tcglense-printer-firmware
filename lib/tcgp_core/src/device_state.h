@@ -3,6 +3,9 @@
 #pragma once
 #include <stdint.h>
 
+#include "backoff.h"
+#include "protocol.h"
+
 namespace tcgp {
 
 enum class State {
@@ -21,7 +24,10 @@ enum class Event {
   PortalOpened,
   CredentialLoaded,  // a stored token was found at boot
   PairStarted,       // POST /pair succeeded
-  PairExpired,       // /token said 401, or the code's TTL ran out
+  PairExpired,       // /token said 401: the server ended the pairing (the
+                     // ONLY thing that does - never the device's own timer)
+  NewCodeRequested,  // the button asked for a fresh code (current one nearly
+                     // out of printable life): abandon it and pair again
   Approved,          // /token returned the token (stored)
   Unauthorized,      // a job route said 401: credential wiped
   JobClaimed,
@@ -34,10 +40,26 @@ State transition(State s, Event e, bool hasCredential);
 
 const char* stateName(State s);
 
+// ---- /token poll decision ------------------------------------------------------
+// What one POST /token answer means for a pairing in progress. Only the
+// server ends a pairing: it re-arms the expiry when the user approves (the
+// device's exchange window) and answers 401 once the pairing is dead, so the
+// device keeps polling past its own countdown of `expires_in` - that local
+// clock only decides whether the printed code is still worth showing or
+// reprinting (PairSlipPolicy), never whether to give up.
+enum class PairPoll {
+  Wait,      // pending: poll again after `interval`
+  Approved,  // a valid token came back: store it, go to Paired
+  Restart,   // 401: the pairing is gone - start a new one
+  Retry,     // network / 5xx / 429 / unparsable: back off, keep this pairing
+};
+// `parsed` = the 2xx body parsed into `info` (ignored for non-2xx).
+PairPoll pairPollOutcome(HttpOutcome o, bool parsed, TokenStatus status);
+
 // ---- paper policy for pairing slips ----------------------------------------
 // The first code after boot (or after losing the credential) is printed
-// automatically. Later codes (a code expires after 10 min and the device
-// silently re-pairs) are printed only when the button asks - at most
+// automatically. Later codes (the server ends a pairing nobody approved and
+// the device silently re-pairs) are printed only when the button asks - at most
 // `maxAutoPrints` codes print by themselves, so an unattended printer never
 // burns paper in a loop.
 class PairSlipPolicy {
@@ -55,7 +77,8 @@ class PairSlipPolicy {
   // Forget everything (credential lost / factory reset): next code auto-prints.
   void reset();
 
-  // Is there a printed code the user could still type in?
+  // Is there a printed code the user could still type in? (Local clock only:
+  // drives the LED, never ends the pairing - see pairPollOutcome.)
   bool printedCodeLive(uint32_t nowMs) const;
   // Should the next new code be printed (a button asked for it)?
   bool printPending() const { return printPending_; }

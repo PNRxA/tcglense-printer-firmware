@@ -233,31 +233,34 @@ void startPairing() {
 }
 
 void pollToken() {
-  if ((millis() - g_pairStartedMs) / 1000 >= g_pair.expiresInSec) {
-    log_i("pairing code expired locally; starting a new one");
-    setState(transition(g_state, Event::PairExpired, false));
-    return;
-  }
+  // No local expiry check here: the server re-arms a pairing's expiry when the
+  // user approves it, so only its 401 ends a pairing (see pairPollOutcome).
+  // A late approval or a poll delayed by Wi-Fi/backoff still pairs.
   ApiResponse r = g_api.postJson(tokenPath(), tokenRequestBody(g_pair.deviceSecret), false);
   HttpOutcome o = classifyStatus(r.status);
-  if (o == HttpOutcome::Unauthorized) {
-    netOk();
-    log_i("pairing secret no longer valid; starting a new one");
-    setState(transition(g_state, Event::PairExpired, false));
-    return;
-  }
-  if (o == HttpOutcome::RateLimited) return rateLimited("token", r);
-  if (o != HttpOutcome::Ok) return backOff("token", r);
   TokenInfo t;
   std::string err;
-  if (!parseTokenResponse(r.body.data(), r.body.size(), t, err)) {
-    r.error = err;
-    return backOff("token (bad response)", r);
-  }
-  netOk();
-  if (t.status == TokenStatus::Pending) {
-    g_nextActionMs = millis() + g_pair.intervalSec * 1000UL;
-    return;
+  bool parsed = o == HttpOutcome::Ok && parseTokenResponse(r.body.data(), r.body.size(), t, err);
+  switch (pairPollOutcome(o, parsed, t.status)) {
+    case PairPoll::Restart:
+      netOk();
+      log_i("pairing ended by the server (401); starting a new one");
+      setState(transition(g_state, Event::PairExpired, false));
+      return;
+    case PairPoll::Retry:
+      if (o == HttpOutcome::RateLimited) return rateLimited("token", r);
+      if (o == HttpOutcome::Ok) {
+        r.error = err;
+        return backOff("token (bad response)", r);
+      }
+      return backOff("token", r);
+    case PairPoll::Wait:
+      netOk();
+      g_nextActionMs = millis() + g_pair.intervalSec * 1000UL;
+      return;
+    case PairPoll::Approved:
+      netOk();
+      break;
   }
   g_storage.saveCredential(t.token, g_settings.server, t.printerId, t.name);
   g_settings.token = t.token;
@@ -408,7 +411,7 @@ void onShortPress() {
         printPairSlip();
         g_pairPolicy.markPrinted(true);
       } else {
-        setState(transition(g_state, Event::PairExpired, false));  // fresh code, then print
+        setState(transition(g_state, Event::NewCodeRequested, false));  // fresh code, then print
         g_nextActionMs = millis();
       }
       break;

@@ -15,11 +15,19 @@ void PrinterUart::drainRx() {
 }
 
 void PrinterUart::begin() {
-#if defined(PRINTER_USE_CTS) && PRINTER_USE_CTS
-  Serial2.setPins(PIN_PRINTER_RX, PIN_PRINTER_TX, PIN_PRINTER_CTS, -1);
-  Serial2.setHwFlowCtrlMode(UART_HW_FLOWCTRL_CTS);
-#endif
   Serial2.begin(PRINTER_DEFAULT_BAUD, SERIAL_8N1, PIN_PRINTER_RX, PIN_PRINTER_TX);
+  bool cts = false;
+#if defined(PRINTER_USE_CTS) && PRINTER_USE_CTS
+  // Only after begin(): in arduino-esp32 2.0.x the UART handle behind
+  // setHwFlowCtrlMode() is NULL until begin() installs the driver, so calling
+  // it earlier fails silently and flow control is never enabled.
+  bool pinsOk = Serial2.setPins(PIN_PRINTER_RX, PIN_PRINTER_TX, PIN_PRINTER_CTS, -1);
+  bool flowOk = pinsOk && Serial2.setHwFlowCtrlMode(UART_HW_FLOWCTRL_CTS);
+  cts = pinsOk && flowOk;
+  if (!cts)
+    log_e("printer UART: CTS flow control requested but NOT enabled (setPins %s, setHwFlowCtrlMode %s)",
+          pinsOk ? "ok" : "failed", pinsOk ? (flowOk ? "ok" : "failed") : "skipped");
+#endif
   baud_ = PRINTER_DEFAULT_BAUD;
   delay(100);
   Bytes b;
@@ -44,13 +52,7 @@ void PrinterUart::begin() {
   write(b.data(), b.size());
   Serial2.flush();
   drainRx();
-  log_i("printer UART %u baud (cts=%d)", (unsigned)baud_,
-#if defined(PRINTER_USE_CTS) && PRINTER_USE_CTS
-        1
-#else
-        0
-#endif
-  );
+  log_i("printer UART %u baud (cts=%s)", (unsigned)baud_, cts ? "on" : "off");
 }
 
 void PrinterUart::recoverDefaultBaud() {

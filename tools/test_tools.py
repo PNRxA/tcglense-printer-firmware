@@ -153,6 +153,19 @@ class EndToEnd(unittest.TestCase):
         finally:
             m.stop()
 
+    def test_late_approval_after_local_expiry_still_pairs(self):
+        # The device's countdown of expires_in runs out before the user approves;
+        # the server's pairing is still alive, so the device keeps polling and pairs.
+        m = MockFixture("--pair-ttl", "30", "--advertised-ttl", "1", "--auto-approve", "2.5")
+        try:
+            rc, out, err = run_sim(m.url, self.tmp, "--exit-when-idle", "--max-pairings", "1")
+            self.assertEqual(rc, 0, err)
+            self.assertTrue(lines(out, "CODE_EXPIRED_LOCALLY"))
+            self.assertEqual(len(lines(out, "PAIR ")), 1)
+            self.assertEqual(len(lines(out, "APPROVED ")), 1)
+        finally:
+            m.stop()
+
     def test_mock_contract_edges(self):
         m = MockFixture("--auto-approve", "0.2", "--demo-jobs", "1", "--demo-height", "10")
         try:

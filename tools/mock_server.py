@@ -109,6 +109,9 @@ class State:
             if pr["code"] == want and not pr["approved"] and not pr["consumed"] and pr["expires"] > now:
                 pr["approved"] = True
                 pr["name"] = name
+                # Like the server: approval re-arms the expiry (the device's
+                # exchange window), so a late approval can still be collected.
+                pr["expires"] = now + self.args.pair_ttl
                 self.lock.notify_all()
                 return True
         return False
@@ -251,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
                 "device_secret": secret,
                 "user_code": shown,
                 "verification_url": f"{st.args.public_url}/printers/pair?code={shown}",
-                "expires_in": st.args.pair_ttl,
+                "expires_in": st.args.advertised_ttl if st.args.advertised_ttl is not None else st.args.pair_ttl,
                 "interval": st.args.interval,
             },
         )
@@ -425,6 +428,9 @@ def parse_args(argv=None):
     ap.add_argument("--port", type=int, default=8080, help="0 = pick a free port (printed on start)")
     ap.add_argument("--public-url", default="", help="base for verification_url (default http://host:port)")
     ap.add_argument("--pair-ttl", type=int, default=600, help="pairing lifetime, seconds (contract: 600)")
+    ap.add_argument("--advertised-ttl", type=int, default=None, metavar="SECONDS",
+                    help="expires_in told to the device (default: --pair-ttl); set it lower to model an "
+                         "approval landing after the device's own countdown ran out")
     ap.add_argument("--interval", type=int, default=5, help="/token poll interval the device is told")
     ap.add_argument("--auto-approve", type=float, default=None, metavar="SECONDS",
                     help="approve every pairing this many seconds after /pair")

@@ -7,7 +7,8 @@ end without hardware:
 
   1. POST /api/printers/device/pair, print the user code + verification URL;
   2. poll POST /token every `interval` s until approved; store the tcgp_ token
-     in --state-file (mode 0600);
+     in --state-file (mode 0600). Only the server's 401 ends a pairing (then a
+     new one starts) - the local `expires_in` countdown never does;
   3. long-poll GET /jobs/next?wait=N forever; for each job download the raster
      in offset/limit chunks, validate it, write it as PBM (+ PNG) into
      --dump-dir, print its sha256, and POST /ack.
@@ -251,8 +252,16 @@ class Simulator:
                     return
 
     def poll_token(self, secret, interval, expires):
-        deadline = time.time() + expires + 5
-        while time.time() < deadline:
+        # Same rule as the firmware (tcgp::pairPollOutcome): only the server's
+        # 401 ends a pairing. It re-arms the expiry when the user approves, so
+        # `expires_in` counted locally only says whether the shown code is
+        # still worth typing in - never a reason to stop polling.
+        local_deadline = time.time() + expires
+        said_expired = False
+        while True:
+            if not said_expired and time.time() >= local_deadline:
+                said_expired = True
+                log("CODE_EXPIRED_LOCALLY still polling until the server ends the pairing")
             self.sleep(interval)
             try:
                 t = self.client.request("POST", "/token", {"device_secret": secret})
@@ -277,8 +286,9 @@ class Simulator:
             if status == "approved":
                 tok = t.get("token")
                 if not isinstance(tok, str) or not tok.startswith("tcgp_") or len(tok) <= 5:
-                    warn("approved without a tcgp_ token - protocol error")
-                    return False
+                    # Like the firmware: a bad answer is retried, never a restart.
+                    self.net_backoff("/token approved without a tcgp_ token (protocol error)")
+                    continue
                 self.state = {
                     "server": self.args.server,
                     "token": tok,
@@ -289,8 +299,6 @@ class Simulator:
                 log(f'APPROVED printer_id={t.get("printer_id")} name={json.dumps(t.get("name"))}')
                 return True
             warn(f"unknown /token status {status!r}")
-        warn("pairing deadline passed; starting a new one")
-        return False
 
     def net_backoff(self, msg):
         d = self.backoff.next()

@@ -19,6 +19,7 @@ State transition(State s, Event e, bool hasCredential) {
     case Event::PairStarted:
       return s == State::Unpaired ? State::Pairing : s;
     case Event::PairExpired:
+    case Event::NewCodeRequested:
       return s == State::Pairing ? State::Unpaired : s;
     case Event::Approved:
       return s == State::Pairing ? State::Paired : s;
@@ -43,6 +44,18 @@ const char* stateName(State s) {
     case State::Printing: return "printing";
   }
   return "?";
+}
+
+// ---- /token poll ------------------------------------------------------------------
+
+PairPoll pairPollOutcome(HttpOutcome o, bool parsed, TokenStatus status) {
+  switch (o) {
+    case HttpOutcome::Unauthorized: return PairPoll::Restart;
+    case HttpOutcome::Ok:
+      if (!parsed) return PairPoll::Retry;
+      return status == TokenStatus::Approved ? PairPoll::Approved : PairPoll::Wait;
+    default: return PairPoll::Retry;
+  }
 }
 
 // ---- PairSlipPolicy -----------------------------------------------------------

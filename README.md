@@ -63,12 +63,20 @@ In short:
   anything is printed. A failed download or a bad job is acked `failed` with
   a short reason and **nothing is printed**. A job the server deleted mid-way
   (404) is dropped silently.
-- **Paper policy for pairing codes:** a code lives 10 minutes. The first code
-  after boot (or after being unpaired) prints by itself; when it expires the
-  printer silently starts a new pairing **without printing** — press the
-  button to print the current code (or a fresh one if < 2 min is left). An
-  unattended unpaired printer never feeds paper in a loop. (`PAIR_AUTO_PRINTS`
-  sets how many codes may print unprompted; default 1.)
+- **Pairing expiry is the server's call:** a code lives 10 minutes, but the
+  printer keeps polling `/token` past its own countdown and only starts a new
+  pairing when the server answers **401** (the pairing is dead). Approving a
+  code re-arms its expiry on the server, so an approval that lands near the
+  end of the window — or a poll held back by Wi-Fi trouble or backoff — still
+  pairs. The local countdown only decides whether the printed code is still
+  shown as live (blue LED) and what a button press does.
+- **Paper policy for pairing codes:** the first code after boot (or after
+  being unpaired) prints by itself; when the server ends it the printer
+  silently starts a new pairing **without printing** — press the button to
+  print the current code (or abandon it for a fresh one if < 2 min of its
+  10 minutes is left by the printer's count). An unattended unpaired printer
+  never feeds paper in a loop. (`PAIR_AUTO_PRINTS` sets how many codes may
+  print unprompted; default 1.)
 - **Credential loss:** any 401 on a job route (printer removed in TCGLense,
   password reset) wipes the stored token and goes back to pairing.
 - **Retries:** network/5xx errors back off exponentially with jitter (2 s →
