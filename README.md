@@ -10,8 +10,10 @@ prints itself, then waits for print jobs forever and prints them as 384-dot,
 > **This firmware has not been tested on real hardware yet.** It compiles, its
 > logic is covered by host-side unit tests, and the protocol has been run end
 > to end with the included simulator, but nobody has flashed it onto an ATOM
-> Printer. Work through the [first power-on checklist](#first-power-on-checklist)
-> before trusting it, and expect to adjust pins, baud rate or pacing.
+> Printer — and `scripts/flash.sh` has only been exercised in `--dry-run`
+> mode, never against a real device. Work through the
+> [first power-on checklist](#first-power-on-checklist) before trusting it,
+> and expect to adjust pins, baud rate or pacing.
 
 ## What you need
 
@@ -91,19 +93,92 @@ In short:
 
 ## Build and flash
 
-```sh
-pip install platformio==6.2.0          # or the PlatformIO IDE for VS Code
-pio run -e atom                         # build
-pio run -e atom -t upload               # flash over USB-C
-pio device monitor                      # serial log, 115200 baud
-```
-
 **Unplug the 12 V supply while flashing** — connect USB-C only
 ([Switch Science's guide](https://www.switch-science.com/blogs/magazine/atom-printer-howto)
 says the same). Reconnect 12 V afterwards; the printer module needs it.
 
+### Flashing a release
+
+Each [GitHub release](https://github.com/PNRxA/tcglense-printer-firmware/releases)
+carries these files (`<v>` = the tag without its `v`):
+
+| File | What it is | Flash at |
+|---|---|---|
+| `tcglense-printer-<v>-atom-full.bin` | bootloader + partition table + `boot_app0` + app in one image: **use this one** | `0x0` |
+| `tcglense-printer-<v>-atom-app.bin` | the app alone, for updating a printer already running this firmware | `0x10000` |
+| `…-atom-bootloader.bin`, `…-atom-partitions.bin`, `…-atom-boot_app0.bin` | the separate parts, for flashing by hand | `0x1000`, `0x8000`, `0xe000` |
+| `SHA256SUMS` | checksums of all of the above | |
+
+All images are for `--chip esp32 --flash_mode dio --flash_freq 40m --flash_size 4MB`.
+
+`scripts/flash.sh` (Linux/macOS, needs `esptool`: `pip install esptool`, or
+PlatformIO's bundled copy is found automatically) downloads, verifies and
+flashes:
+
+```sh
+scripts/flash.sh                          # latest release, full image
+scripts/flash.sh --version v0.2.0         # a given release
+scripts/flash.sh --file ~/Downloads/tcglense-printer-0.2.0-atom-full.bin
+scripts/flash.sh --app-only               # update, keeping Wi-Fi and pairing
+scripts/flash.sh --build                  # build from source and upload with PlatformIO
+scripts/flash.sh --dry-run …              # print the esptool command, flash nothing
+```
+
+It verifies the image against `SHA256SUMS` before writing (with `--file`,
+when a `SHA256SUMS` sits next to the file or is given with `--sums`), picks the
+serial port itself when exactly one USB serial device is plugged in (else pass
+`--port /dev/ttyUSB0` / `/dev/cu.usbserial-…`), reminds you to unplug 12 V and
+asks before writing (`--yes` skips the question). `--monitor` opens the serial
+log afterwards. The default upload speed is 460800 baud; if esptool can't
+connect or the write fails, retry with `--baud 115200`. Downloads use the
+GitHub CLI (`gh auth login`) when it is installed — required while this
+repository is private — and fall back to plain `curl` otherwise.
+
+**What a flash keeps.** Wi-Fi credentials, the server URL and the pairing
+token live in the `nvs` partition (`0x9000`–`0xDFFF`, `min_spiffs.csv`):
+
+- **Full image** (the default): it spans `0x0` to the end of the app with the
+  gaps filled with `0xFF`, so it **overwrites NVS** — the printer forgets
+  Wi-Fi and pairing and starts its setup hotspot again.
+- **`--app-only`**: writes only `0x10000`; settings and pairing survive. Only
+  for a printer that already runs this firmware (same partition table).
+- **`--build`** / `pio run -t upload`: writes the four parts separately, so
+  NVS survives.
+- **`--erase`**: erases the whole flash first; everything is wiped.
+
+**Windows:** run the script under WSL (with the USB device passed through via
+`usbipd`), or run the esptool command it prints with `--dry-run` directly
+(`py -m esptool --chip esp32 --port COM5 --baud 460800 write_flash -z
+--flash_mode dio --flash_freq 40m --flash_size 4MB 0x0 tcglense-printer-<v>-atom-full.bin`),
+or use the browser flasher at <https://espressif.github.io/esptool-js/> with
+the `-atom-full.bin` at offset `0x0`. Check the file against `SHA256SUMS`
+first (`certutil -hashfile <file> SHA256`).
+
+### Building from source
+
+```sh
+pip install platformio==6.2.0          # or the PlatformIO IDE for VS Code
+pio run -e atom                         # build
+pio run -e atom -t upload               # flash over USB-C (or: scripts/flash.sh --build)
+pio run -e atom -t merged               # also write .pio/build/atom/firmware-merged.bin (flash at 0x0)
+pio device monitor                      # serial log, 115200 baud
+```
+
 The serial log (info level) shows state changes, the hotspot name and
 password, heap figures and every HTTP failure — keep it open the first time.
+
+The firmware version (reported to the server and in the User-Agent) is
+`0.1.0` from `platformio.ini`; `TCGP_FIRMWARE_VERSION=1.2.3 pio run -e atom`
+overrides it without editing anything (`scripts/pio_version.py`).
+
+### Cutting a release
+
+Create a GitHub release with a new tag like `v1.2.3` (or `v1.2.3-rc.1`).
+Publishing it runs `.github/workflows/release.yml`, which runs the host
+tests, builds env `atom` with the version taken from the tag, and attaches the
+files above plus `SHA256SUMS` to the release. To rebuild the files of an
+existing release, run the workflow by hand ("Run workflow") with its tag.
+Only `atom` is released; `atom-experimental` stays a build-it-yourself env.
 
 ### Build flags
 
@@ -162,6 +237,7 @@ is unit-tested on the host:
 pio test -e native                      # Unity tests: protocol, state machine, raster, ESC/POS, pacing
 TCGP_DUMP_DIR=/tmp/slips pio test -e native   # also writes the slips as PBM images
 python3 -m unittest tools/test_tools.py -v    # simulator vs mock server, end to end
+python3 -m unittest tools/test_flash.py -v    # scripts/flash.sh in --dry-run: checksums, ports, args
 ```
 
 ### Device simulator
@@ -215,8 +291,11 @@ lib/tcgp_core/       pure C++ (no Arduino): protocol, state machine, backoff,
                      ESC/POS + pacing maths, raster canvas, font, slips
 lib/qrcodegen/       Project Nayuki's QR Code generator (C), vendored, MIT
 test/test_core/      Unity tests for lib/tcgp_core (pio test -e native)
-tools/               simulator.py, mock_server.py, test_tools.py
-scripts/             gen_crt_bundle.py (CA bundle), gen_font.py (5x8 font)
+tools/               simulator.py, mock_server.py, test_tools.py,
+                     test_flash.py (flash.sh dry-run tests)
+scripts/             flash.sh (flashing), gen_crt_bundle.py (CA bundle),
+                     gen_font.py (5x8 font), pio_version.py + pio_merged.py
+                     (PlatformIO hooks), package_release.py (release assets)
 data/cert/           Mozilla CA list (from certifi 2026.11.20) + generated bundle
 ```
 

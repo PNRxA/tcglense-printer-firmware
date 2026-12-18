@@ -41,7 +41,12 @@ jobs:
         run: python3 -m unittest tools/test_tools.py -v
 
       - name: Build firmware
-        run: pio run -e atom -e atom-experimental
+        run: |
+          pio run -e atom -e atom-experimental
+          pio run -e atom -t merged
+
+      - name: Flash script (dry run, checksums, port detection)
+        run: python3 -m unittest tools/test_flash.py -v
 
       - uses: actions/upload-artifact@v4
         with:
@@ -50,3 +55,5 @@ jobs:
             .pio/build/atom/firmware.bin
             .pio/build/atom/bootloader.bin
             .pio/build/atom/partitions.bin
+            .pio/build/atom/firmware-merged.bin
+            .pio/build/atom/flash_args.json
