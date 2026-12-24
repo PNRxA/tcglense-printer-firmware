@@ -287,6 +287,12 @@ void test_classify() {
   TEST_ASSERT_TRUE(classifyStatus(503) == HttpOutcome::Transient);
   TEST_ASSERT_TRUE(classifyStatus(-1) == HttpOutcome::Transient);
   TEST_ASSERT_TRUE(classifyStatus(0) == HttpOutcome::Transient);
+  TEST_ASSERT_TRUE(statusHasNoBody(100));
+  TEST_ASSERT_TRUE(statusHasNoBody(204));
+  TEST_ASSERT_TRUE(statusHasNoBody(304));
+  TEST_ASSERT_FALSE(statusHasNoBody(200));
+  TEST_ASSERT_FALSE(statusHasNoBody(401));
+  TEST_ASSERT_FALSE(statusHasNoBody(500));
 }
 
 // ---------------------------------------------------------------- ESC/POS + pacing

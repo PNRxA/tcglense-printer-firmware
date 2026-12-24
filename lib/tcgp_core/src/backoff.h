@@ -39,4 +39,9 @@ enum class HttpOutcome {
 };
 HttpOutcome classifyStatus(int status);
 
+// True for HTTP statuses that never carry a message body (RFC 9110: 1xx, 204,
+// 304). Avoids calling HTTPClient::getString() on a bodyless keep-alive
+// response with no Content-Length, which otherwise blocks until timeout/WDT.
+bool statusHasNoBody(int status);
+
 }  // namespace tcgp

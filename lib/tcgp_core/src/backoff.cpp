@@ -46,4 +46,8 @@ HttpOutcome classifyStatus(int status) {
   return HttpOutcome::Transient;
 }
 
+bool statusHasNoBody(int status) {
+  return (status >= 100 && status < 200) || status == 204 || status == 304;
+}
+
 }  // namespace tcgp

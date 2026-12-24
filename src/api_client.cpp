@@ -62,7 +62,7 @@ ApiResponse ApiClient::finish(int code, bool readBody) {
     return r;
   }
   if (code == 429) r.retryAfter = parseRetryAfter(http_.header("Retry-After").c_str(), 5, 600);
-  if (readBody) {
+  if (readBody && !statusHasNoBody(code)) {
     int size = http_.getSize();
     if (size < 0 || size <= (int)kMaxJsonBody) {
       String s = http_.getString();
