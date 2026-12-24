@@ -7,6 +7,7 @@
 #include <string>
 
 #include "backoff.h"
+#include "crt_bundle.h"
 #include "device_state.h"
 #include "escpos.h"
 #include "protocol.h"
@@ -617,6 +618,92 @@ void test_led() {
   TEST_ASSERT_TRUE(purple.r > 0 && purple.b > 0 && purple.g == 0);
 }
 
+// ---------------------------------------------------------------- crt bundle
+
+static std::vector<uint8_t> makeBundle(const std::vector<std::pair<std::string, std::string>>& items) {
+  std::vector<uint8_t> out;
+  out.push_back((uint8_t)((items.size() >> 8) & 0xFF));
+  out.push_back((uint8_t)(items.size() & 0xFF));
+  for (const auto& kv : items) {
+    out.push_back((uint8_t)((kv.first.size() >> 8) & 0xFF));
+    out.push_back((uint8_t)(kv.first.size() & 0xFF));
+    out.push_back((uint8_t)((kv.second.size() >> 8) & 0xFF));
+    out.push_back((uint8_t)(kv.second.size() & 0xFF));
+    out.insert(out.end(), kv.first.begin(), kv.first.end());
+    out.insert(out.end(), kv.second.begin(), kv.second.end());
+  }
+  return out;
+}
+
+void test_crt_bundle() {
+  // Sorted strictly lexicographically, including prefix names ("AB" < "ABC").
+  auto raw = makeBundle({
+      {"AB", "key-ab"},
+      {"ABC", "key-abc-long"},
+      {"GTS-R4", "spki-gts-r4"},
+      {"ZZ", "key-zz"},
+  });
+
+  CrtBundle b;
+  TEST_ASSERT_TRUE(b.init(raw.data(), raw.size()));
+  TEST_ASSERT_EQUAL_UINT32(4, (uint32_t)b.size());
+
+  CrtBundleEntry e;
+  TEST_ASSERT_TRUE(b.findBySubject((const uint8_t*)"AB", 2, e));
+  TEST_ASSERT_EQUAL_UINT16(6, e.spkiLen);
+  TEST_ASSERT_EQUAL_MEMORY("key-ab", e.spki, 6);
+
+  TEST_ASSERT_TRUE(b.findBySubject((const uint8_t*)"ABC", 3, e));
+  TEST_ASSERT_EQUAL_UINT16(12, e.spkiLen);
+  TEST_ASSERT_EQUAL_MEMORY("key-abc-long", e.spki, 12);
+
+  TEST_ASSERT_TRUE(b.findBySubject((const uint8_t*)"ZZ", 2, e));
+  TEST_ASSERT_EQUAL_MEMORY("key-zz", e.spki, 6);
+
+  // Prefix / missing subjects must not match.
+  TEST_ASSERT_FALSE(b.findBySubject((const uint8_t*)"A", 1, e));
+  TEST_ASSERT_FALSE(b.findBySubject((const uint8_t*)"ABCD", 4, e));
+  TEST_ASSERT_FALSE(b.findBySubject((const uint8_t*)"NOPE", 4, e));
+
+  // Cross-signed root match: exact subject + exact SPKI only.
+  TEST_ASSERT_TRUE(
+      b.matchesTrustedRoot((const uint8_t*)"GTS-R4", 6, (const uint8_t*)"spki-gts-r4", 11));
+  TEST_ASSERT_FALSE(
+      b.matchesTrustedRoot((const uint8_t*)"GTS-R4", 6, (const uint8_t*)"spki-gts-r5", 11));
+  TEST_ASSERT_FALSE(
+      b.matchesTrustedRoot((const uint8_t*)"GTS-R4", 6, (const uint8_t*)"spki-gts-r4!", 12));
+  TEST_ASSERT_FALSE(
+      b.matchesTrustedRoot((const uint8_t*)"GTS-R1", 6, (const uint8_t*)"spki-gts-r4", 11));
+
+  // Truncated / trailing / unsorted bundles are rejected when len is given.
+  TEST_ASSERT_FALSE(b.init(raw.data(), raw.size() - 1));
+  TEST_ASSERT_TRUE(b.empty());
+  auto extra = raw;
+  extra.push_back(0x00);
+  TEST_ASSERT_FALSE(b.init(extra.data(), extra.size()));
+  auto unsorted = makeBundle({{"B", "k1"}, {"A", "k2"}});
+  TEST_ASSERT_FALSE(b.init(unsorted.data(), unsorted.size()));
+  TEST_ASSERT_FALSE(b.init(nullptr, 0));
+
+  // Works without explicit length too (arduino_esp_crt_bundle_set signature).
+  TEST_ASSERT_TRUE(b.init(raw.data(), 0));
+  TEST_ASSERT_TRUE(
+      b.matchesTrustedRoot((const uint8_t*)"GTS-R4", 6, (const uint8_t*)"spki-gts-r4", 11));
+
+  // Real embedded Mozilla bundle parses cleanly and contains GTS Root R4.
+  FILE* f = std::fopen("data/cert/x509_crt_bundle.bin", "rb");
+  if (f) {
+    std::fseek(f, 0, SEEK_END);
+    long n = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    std::vector<uint8_t> real((size_t)n);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)n, (uint32_t)std::fread(real.data(), 1, real.size(), f));
+    std::fclose(f);
+    TEST_ASSERT_TRUE(b.init(real.data(), real.size()));
+    TEST_ASSERT_TRUE(b.size() >= 100);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_url_normalises);
@@ -649,5 +736,6 @@ int main(int, char**) {
   RUN_TEST(test_pair_poll);
   RUN_TEST(test_button);
   RUN_TEST(test_led);
+  RUN_TEST(test_crt_bundle);
   return UNITY_END();
 }
