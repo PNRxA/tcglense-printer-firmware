@@ -104,7 +104,12 @@ std::string deviceSuffix() {
   return buf;
 }
 
-void printCanvas(const Canvas& c) { g_printer.printCanvas(c, feedWatchdog); }
+void printCanvas(const Canvas& c) {
+  // Printing at 9600 baud takes tens of seconds; drop any idle kept-alive TLS
+  // socket first so the next request doesn't stall on a peer-closed connection.
+  g_api.disconnect();
+  g_printer.printCanvas(c, feedWatchdog);
+}
 
 void applyServer() {
   BaseUrl b = normalizeBaseUrl(g_settings.server);
@@ -369,6 +374,9 @@ void handleJob(const JobInfo& job) {
     return;
   }
   log_i("printing job %u: %u rows x %u copies", (unsigned)job.id, (unsigned)job.height, (unsigned)job.copies);
+  // Printing at 9600 baud takes 35-90 s; drop the kept-alive TLS socket now so
+  // sendAck() opens a fresh connection instead of stalling on a stale one.
+  g_api.disconnect();
   g_printer.printRaster(g_raster, job.height, job.copies, feedWatchdog);
   g_jobsPrinted++;
   g_lastJob = "#" + std::to_string(job.id) + " printed";

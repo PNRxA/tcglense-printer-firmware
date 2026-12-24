@@ -11,6 +11,7 @@ void WifiSetup::begin(const std::string& apSsid, const std::string& apPassword, 
   apSsid_ = apSsid;
   apPassword_ = apPassword;
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);  // wall-powered: avoid modem-sleep TCP stalls during 25 s long-polls
   WiFi.setAutoReconnect(true);
   WiFi.persistent(true);
 
@@ -54,6 +55,7 @@ bool WifiSetup::process() {
       wm_.stopConfigPortal();
       portalForFailingWifi_ = false;
       WiFi.mode(WIFI_STA);
+      WiFi.setSleep(false);
       WiFi.begin();
       disconnectedSince_ = millis();
     }

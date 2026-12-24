@@ -68,9 +68,9 @@
 #define WIFI_PORTAL_TIMEOUT_S 300  // a portal opened for a failing saved network closes after this
 #endif
 #ifndef WATCHDOG_TIMEOUT_S
-#define WATCHDOG_TIMEOUT_S 90  // > 25 s long-poll + 40 s read timeout + slack
+#define WATCHDOG_TIMEOUT_S 90  // > 25 s long-poll + 32 s read timeout + slack
 #endif
 #define NET_BACKOFF_BASE_MS 2000UL
 #define NET_BACKOFF_CAP_MS (5UL * 60UL * 1000UL)
-#define HTTP_TIMEOUT_MS 40000  // read timeout; must exceed the 25 s long-poll
+#define HTTP_TIMEOUT_MS 32000  // read timeout; exceeds 25 s long-poll, recovers within 60 s online window
 #define HTTP_CONNECT_TIMEOUT_MS 10000
