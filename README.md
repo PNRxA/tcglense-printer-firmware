@@ -187,11 +187,11 @@ Set in `platformio.ini` → `build_flags` (see `src/config.h` for all of them):
 | Flag | Default | Meaning |
 |---|---|---|
 | `TCGP_DEFAULT_SERVER` | `"https://tcglense.com"` | Server URL until the setup page stores another. |
-| `PRINTER_FAST_BAUD` | off | e.g. `115200`: switch the module from 9600 at boot. **Untested**, see below. |
+| `PRINTER_FAST_BAUD` | `115200` | Switch the module from 9600 at boot (`0` stays at 9600). |
 | `PRINTER_USE_CTS` | off | `1`: UART hardware flow control on the module's CTS line (GPIO19). **Untested.** |
 | `PRINTER_BAND_ROWS` | `16` | Rows per `GS v 0` command (768 bytes). |
-| `PRINTER_PRINT_ROWS_PER_SEC` | `240` | Assumed head speed for pacing (half the rated 60 mm/s). |
-| `PRINTER_BAND_MARGIN_MS` | `20` | Extra wait per band. |
+| `PRINTER_PRINT_ROWS_PER_SEC` | `480` | Assumed head speed for pacing (the rated 60 mm/s). |
+| `PRINTER_BAND_MARGIN_MS` | `5` | Extra wait per band. |
 | `PRINTER_FEED_LINES` | `4` | Line feeds after each copy. |
 | `PRINTER_HEAT_DOTS/_TIME/_INTERVAL` | unset | Send `ESC 7 n1 n2 n3` (heat settings) at boot. Not in M5Stack's command table: experiment only. |
 | `PAIR_AUTO_PRINTS` | `1` | Pairing slips printed without a button press. |
@@ -323,23 +323,22 @@ Verified against M5Stack's documentation / library source:
 
 Still assumptions (check them — see the checklist):
 
-- **Baud rate:** we stay at **9600** unless built with `PRINTER_FAST_BAUD`.
-  Whether the module keeps a changed rate across power cycles is
-  undocumented. The fast build therefore sends the switch at 9600 on *every*
-  boot (works if the module forgets), switches back on factory reset, and a
-  button held at power-on sends "go to 9600" at 115200 (recovers a module
-  that remembered). If the module remembered 115200 and you flash a 9600
-  build, use that recovery.
+- **Baud rate:** the firmware switches the module from **9600** to **115200**
+  at boot (`PRINTER_FAST_BAUD=115200`; pass `-DPRINTER_FAST_BAUD=0` to stay at
+  9600). The switch is sent at 9600 on *every* boot (works if the module
+  forgets across power cycles), switched back on factory reset, and a button
+  held at power-on sends "go to 9600" at 115200 (recovers a module that
+  remembered if you ever flash a 9600 build).
 - **Flow control / buffer:** the module's receive-buffer size and whether it
   prints while a `GS v 0` image is still arriving are undocumented, as is the
   CTS line's polarity. We send bands of 16 rows (776 bytes), wait for the
-  UART to drain, then wait for the head to print the band (16 rows at an
-  assumed 240 rows/s = 67 ms, + 20 ms) before the next band, so the module
-  never holds more than one band. At 9600 baud that is ~0.9 s per band —
-  a 620-row card takes ~35 s, the 1600-row maximum ~90 s. At 115200 a card
-  takes ~6 s. `PRINTER_USE_CTS` adds hardware flow control on GPIO19, but if
-  the line's polarity is the opposite of what the ESP32 expects, the UART
-  stalls (the watchdog then reboots the device); hence opt-in.
+  UART to drain, then wait for the head to print the band (16 rows at the
+  rated 480 rows/s = 34 ms, + 5 ms) before the next band, so the module never
+  holds more than one band. At 115200 baud a 620-row card takes **~4 s** (at
+  9600 baud with `-DPRINTER_FAST_BAUD=0`, ~35 s). `PRINTER_USE_CTS` adds
+  hardware flow control on GPIO19, but if the line's polarity is the opposite
+  of what the ESP32 expects, the UART stalls (the watchdog then reboots the
+  device); hence opt-in.
 - **Status/paper-out:** the module's status replies are undocumented; we
   can't detect an empty roll, so a job printed into thin air is still acked
   `printed`.

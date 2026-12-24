@@ -34,9 +34,11 @@
 // the module talks at out of the box.
 #define PRINTER_DEFAULT_BAUD 9600
 
-// Opt-in: switch the module to this rate at boot with its "set baud rate"
-// command (only 115200 is documented). UNTESTED - see README.
-// #define PRINTER_FAST_BAUD 115200
+// Switch the module from 9600 to this rate at boot with its "set baud rate"
+// command (115200 verified on ATOM Printer K118). Set to 0 to stay at 9600.
+#ifndef PRINTER_FAST_BAUD
+#define PRINTER_FAST_BAUD 115200
+#endif
 
 // Opt-in: honour the module's CTS line on GPIO19 (UART hardware flow
 // control). The line is in M5Stack's pin map, its polarity/behaviour is not
@@ -48,10 +50,10 @@
 #define PRINTER_BAND_ROWS 16  // rows per GS v 0 command (16 x 48 = 768 bytes)
 #endif
 #ifndef PRINTER_PRINT_ROWS_PER_SEC
-#define PRINTER_PRINT_ROWS_PER_SEC 240  // half the rated 60 mm/s (480 dot rows/s)
+#define PRINTER_PRINT_ROWS_PER_SEC 480  // rated 60 mm/s (480 dot rows/s)
 #endif
 #ifndef PRINTER_BAND_MARGIN_MS
-#define PRINTER_BAND_MARGIN_MS 20
+#define PRINTER_BAND_MARGIN_MS 5
 #endif
 #ifndef PRINTER_FEED_LINES
 #define PRINTER_FEED_LINES 4  // LFs after each copy so it clears the tear bar

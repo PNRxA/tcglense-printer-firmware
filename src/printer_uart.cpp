@@ -32,10 +32,10 @@ void PrinterUart::begin() {
   delay(100);
   Bytes b;
   escInit(b);
-#if defined(PRINTER_FAST_BAUD)
+#if defined(PRINTER_FAST_BAUD) && PRINTER_FAST_BAUD
   // Ask the module (still at 9600) to switch. We do this on EVERY boot, at
   // 9600, so a module that powers up at 9600 always follows us; see README
-  // for the open question of whether the module persists the setting.
+  // for UART recovery if reverting to a 9600-only build.
   escSetBaud(b, PRINTER_FAST_BAUD);
   write(b.data(), b.size());
   Serial2.flush();

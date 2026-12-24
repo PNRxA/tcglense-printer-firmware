@@ -171,7 +171,7 @@ void factoryReset() {
   log_w("factory reset");
   g_storage.wipe();
   g_wifi.eraseWifi();
-#if defined(PRINTER_FAST_BAUD)
+#if defined(PRINTER_FAST_BAUD) && PRINTER_FAST_BAUD
   g_printer.recoverDefaultBaud();  // leave the module at its documented default
 #endif
   delay(1500);  // let the red flashing be seen
